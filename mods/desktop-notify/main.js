@@ -69,6 +69,7 @@ export default class DesktopNotify extends View {
     this.notifierPath = undefined; // macOS: terminal-notifier path, null if absent
     this.herdrApp = null;          // absolute herdr-app path for click actions
     this.repaired = new Set();     // terminal-notifier.app paths already re-registered
+    this.repairing = null;         // the repair in progress (a Promise<boolean>), if any
   }
 
   render(_cx) {
@@ -163,7 +164,16 @@ export default class DesktopNotify extends View {
   // Registering the bundle with LaunchServices and launching it once via `open`
   // fixes that. Tried once per app path per mod copy. Returns true only if the
   // bundle was found and both steps succeeded (worth retrying the CLI).
-  async repairNotifier(args) {
+  // Notifications failing at the same moment share one repair: the first starts it,
+  // the rest wait for its result (and retry too if it worked).
+  repairNotifier(args) {
+    if (!this.repairing) {
+      this.repairing = this.doRepairNotifier(args).finally(() => { this.repairing = null; });
+    }
+    return this.repairing;
+  }
+
+  async doRepairNotifier(args) {
     const r = await exec("/bin/sh", ["-c", FIND_APP, "_", this.notifierPath])
       .catch(() => ({ code: 1, stdout: "" }));
     const app = r.code === 0 ? r.stdout.trim() : "";
